@@ -35,6 +35,8 @@ final class App: NSObject, NSApplicationDelegate {
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
         req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
         req.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
+        // ponytail: hardcoded version; the default CFNetwork user agent gets 429s.
+        req.setValue("claude-code/2.1.330", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { data, _, _ in
             let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             let w = json?["five_hour"] as? [String: Any]
