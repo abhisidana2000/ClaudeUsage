@@ -58,7 +58,9 @@ final class App: NSObject, NSApplicationDelegate {
             // Past the reset the cached % is stale; the next fetch will correct it.
             if m >= 0 { s += m >= 60 ? " · \(m / 60)h\(m % 60)m" : " · \(m)m" }
         }
-        item.button?.title = s
+        var attrs: [NSAttributedString.Key: Any] = [.font: NSFont.menuBarFont(ofSize: 0)]
+        if left < 20 { attrs[.foregroundColor] = NSColor.systemRed }
+        item.button?.attributedTitle = NSAttributedString(string: s, attributes: attrs)
     }
 }
 
