@@ -10,8 +10,13 @@ final class App: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         refresh()
-        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
+        // The usage endpoint returns 429 if polled every minute; fetch every 5 min, tick the countdown every minute.
+        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.refresh() }
+        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.render() }
     }
+
+    var left: Int?
+    var reset: Date?
 
     // Claude Code keeps its OAuth token in the login keychain.
     func token() -> String? {
@@ -26,25 +31,35 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     @objc func refresh() {
-        guard let tok = token() else { return show("–") }
+        guard let tok = token() else { return render() }
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
         req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
         req.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
         URLSession.shared.dataTask(with: req) { data, _, _ in
             let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             let w = json?["five_hour"] as? [String: Any]
-            guard let used = w?["utilization"] as? Double else { return self.show("–") }
-            var s = "\(Int((100 - used).rounded()))%"
-            if let r = (w?["resets_at"] as? String)?.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression),
-               let d = ISO8601DateFormatter().date(from: r) {
-                let m = max(0, Int(d.timeIntervalSinceNow / 60))
-                s += m >= 60 ? " · \(m / 60)h\(m % 60)m" : " · \(m)m"
+            // On failure (e.g. 429) keep the last good value.
+            if let used = w?["utilization"] as? Double {
+                let r = (w?["resets_at"] as? String)?.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+                DispatchQueue.main.async {
+                    self.left = Int((100 - used).rounded())
+                    self.reset = r.flatMap { ISO8601DateFormatter().date(from: $0) }
+                }
             }
-            self.show(s)
+            DispatchQueue.main.async { self.render() }
         }.resume()
     }
 
-    func show(_ s: String) { DispatchQueue.main.async { self.item.button?.title = s } }
+    func render() {
+        guard let left else { item.button?.title = "–"; return }
+        var s = "\(left)%"
+        if let reset {
+            let m = Int(reset.timeIntervalSinceNow / 60)
+            // Past the reset the cached % is stale; the next fetch will correct it.
+            if m >= 0 { s += m >= 60 ? " · \(m / 60)h\(m % 60)m" : " · \(m)m" }
+        }
+        item.button?.title = s
+    }
 }
 
 let app = NSApplication.shared
